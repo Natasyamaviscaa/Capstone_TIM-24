@@ -7,3 +7,4 @@ melainkan "mengerti atau tidak" — isi kolom terakhir dengan apa yang Anda ubah
 | Tanggal | Siapa (NIM) | Alat | Untuk apa | Apa yang diubah dari keluarannya |
 |---|---|---|---|---|
 | 2026-11-03 | 12345678 | Copilot | kerangka DataLoader | ganti normalisasi, tambah seed worker |
+| 2026-11-30 | 123450011 | Asisten AI | Pemotong jendela data (src/protokol/data.py) dan PROTOKOL.md | Memeriksa daya.csv sesi 17 Nov (ditemukan hanya kanal kipas), menambahkan validasi penolakan kanal non-pompa, serta memverifikasi split per blok dan normalisasi murni dari data latih |
