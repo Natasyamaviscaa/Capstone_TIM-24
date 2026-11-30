@@ -8,3 +8,4 @@ melainkan "mengerti atau tidak" — isi kolom terakhir dengan apa yang Anda ubah
 |---|---|---|---|---|
 | 2026-11-03 | 12345678 | Copilot | kerangka DataLoader | ganti normalisasi, tambah seed worker |
 | 2026-11-30 | 123450011 | Asisten AI | Pemotong jendela data (src/protokol/data.py) dan PROTOKOL.md | Memeriksa daya.csv sesi 17 Nov (ditemukan hanya kanal kipas), menambahkan validasi penolakan kanal non-pompa, serta memverifikasi split per blok dan normalisasi murni dari data latih |
+| 2026-11-30 | 123450011 | Asisten AI | data/MANIFEST.json & src/protokol/CATATAN-SESI.md (Kartu #5) | Memeriksa 96 kondisi sesi 17 Nov, menghitung statistik arus_mA per beban_pompa & daya pompa (kanal kipas), mencatat kondisi dipakai/dikeluarkan, dan menetapkan prosedur penyamaan data_hash antaranggota |

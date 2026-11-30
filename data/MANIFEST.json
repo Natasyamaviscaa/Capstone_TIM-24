@@ -1,5 +1,8 @@
 {
-  "sumber": "https://… (tautan dataset dari kartu Kasus tim di Workbench)",
-  "berkas": ["data/latih.csv"],
-  "catatan": "Isi pada Sprint 0: versi/tanggal unduh, jumlah baris, dan perubahan (bila ada). Berkas data sendiri tidak di-commit."
+  "sumber": "sesi meja Ruang Cerdas 5 Volt: sesi-20261117-113416 (rencana.yaml / manifest.json sesi Tim 24)",
+  "berkas": [
+    "data/sesi-20261117-113416/daya.csv",
+    "data/sesi-20261117-113416/label.csv"
+  ],
+  "catatan": "Sesi 2026-11-17 (96 kondisi; kanal daya.csv tercatat kipas). Seluruh anggota wajib memakai berkas sesi identik dan memverifikasi data_hash() melalui src.common.manifest."
 }
