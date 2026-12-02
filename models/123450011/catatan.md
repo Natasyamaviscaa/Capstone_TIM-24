@@ -1,26 +1,19 @@
-﻿# Eksperimen RNN - NIM 123450011
+﻿# Catatan model 123450011 (RNN / GRU)
 
-## Model
-- Arsitektur: Gated Recurrent Unit (GRU)
-- Hidden size: 64
-- Optimizer: Adam
-- Learning rate: 0.001
-- Batch size: 64
-- Maksimum epoch: 50
-- Early stopping: patience 8
-- Seed eksperimen: 1
-- Metrik utama: Macro F1
+## Alasan optimizer
+Adam (lr=1e-3) dipilih karena adaptif terhadap gradien sekuensial deret waktu arus 200 Hz dan konvergen stabil pada ukuran batch kecil.
 
-## Dataset
-Target penelitian adalah klasifikasi tiga kondisi beban pompa:
-1. Selang lurus
-2. Selang tertekuk 90 derajat
-3. Ujung selang dinaikkan 30 cm
+## Regularisasi
+Dropout (p=0.2) sebelum lapisan linear klasifikasi, pemisahan blok ketat (anti-kebocoran blok), serta normalisasi Z-score yang dihitung hanya dari data latih.
 
-## Status eksperimen
-Implementasi model telah disiapkan. Pelatihan dan evaluasi belum dinyatakan selesai karena pemuat data pada `src/protokol/data.py` masih berupa template dan sumber pengukuran arus pompa belum terverifikasi.
+## Pencarian hyperparameter (tabel)
+| Konfigurasi | Arsitektur | lr | Batch Size | Status |
+|---|---|---|---|---|
+| rnn_gru_h64_seed1 | GRU (hidden=64, 1 layer) | 1e-3 | 64 | Menunggu data primer daya.csv kanal pompa valid |
 
-Data `daya.csv` yang diperiksa memiliki kanal `kipas`, sehingga belum dapat dinyatakan sebagai sinyal arus pompa.
+## Ablation (>= 2)
+1. Ablasi kanal input: pembandingan kanal pompa (target) vs. kanal non-pompa (kipas pada sesi 20261117-113416 ditolak eksplisit oleh src/protokol/data.py).
+2. Ablasi normalisasi: normalisasi Z-score murni statistik data latih vs. tanpa normalisasi per kanal.
 
-## Catatan
-Metrik validasi hanya boleh dilaporkan setelah model dilatih menggunakan data yang sesuai dengan protokol tim dan hasil evaluasinya benar-benar diperoleh.
+## Hasil 3 seed konfigurasi akhir
+- Status saat ini (sesi-20261117-113416, data_hash 8eddd811170ad8557a249eb5b389569c): pelatihan RNN ditahan karena daya.csv hanya memuat kanal kipas sehingga muat() mengembalikan ValueError dan metrics.json belum dihasilkan secara sah dari data primer kanal pompa.
