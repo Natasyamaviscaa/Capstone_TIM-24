@@ -59,3 +59,19 @@ Dengan demikian, hasil eksperimen hanya mendukung evaluasi klasifikasi kondisi s
 - Validation Macro F1 baseline: 0.747608
 - Validation Accuracy baseline: 0.742160
 - Data hash: `9c283bca03ef20a1840af2bae31ecf48`
+
+## Hasil Final Sprint 2 – Tiga Seed
+
+Model CNN konfigurasi final dievaluasi menggunakan tiga seed dengan data dan pembagian train-validasi yang sama.
+
+| Seed | Validation Accuracy | Validation Macro-F1 |
+|---|---:|---:|
+| 1 | 0.742160 | 0.747608 |
+| 2 | 0.745645 | 0.743838 |
+| 3 | 0.717770 | 0.726251 |
+| Rata-rata | 0.735192 | 0.739232 |
+| Standar deviasi | 0.012401 | 0.009307 |
+
+Seluruh eksperimen menggunakan data_hash yang sama, yaitu `9c283bca03ef20a1840af2bae31ecf48`. Evaluasi hanya menggunakan data train dan validasi, tanpa menjalankan evaluasi test.
+
+Hasil tiga seed menunjukkan rata-rata validation macro-F1 sebesar 0.739232 dengan standar deviasi 0.009307. Variasi hasil antar-seed relatif kecil. Hasil ini menjadi evaluasi konfigurasi final CNN pada Sprint 2.
