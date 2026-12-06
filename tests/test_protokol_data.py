@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -19,7 +20,7 @@ def _buat_sesi_pompa(tmp_path: Path, n_blok: int = 6) -> Path:
     kondisi_list = ["selang_lurus", "tekuk_90", "naik_30cm"]
     for b in range(1, n_blok + 1):
         for idx_k, kond in enumerate(kondisi_list):
-            dur = 3.2  # setelah buang 1.0s -> 2.2s -> 2 jendela 1.0s
+            dur = 3.2
             t_mulai = t_cursor
             t_selesai = t_mulai + dur
             n_samp = int(round(dur * fs))
@@ -64,7 +65,6 @@ def test_pemotong_dan_split_blok_tanpa_kebocoran(tmp_path: Path) -> None:
     assert len(X_va) == len(y_va)
     assert len(X_te) == len(y_te)
 
-    # Tidak ada tumpang tindih jendela persis antar split
     set_tr = {tuple(x.ravel().tolist()) for x in X_tr}
     set_va = {tuple(x.ravel().tolist()) for x in X_va}
     set_te = {tuple(x.ravel().tolist()) for x in X_te}
@@ -73,8 +73,20 @@ def test_pemotong_dan_split_blok_tanpa_kebocoran(tmp_path: Path) -> None:
     assert set_va.isdisjoint(set_te)
 
 
-def test_manifest_data_hash_konsisten() -> None:
+def test_manifest_data_hash_konsisten(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sesi = _buat_sesi_pompa(tmp_path, n_blok=3)
+    m_file = tmp_path / "MANIFEST.json"
+    m_file.write_text(
+        '{"sumber": "sesi-uji", "berkas": ["daya.csv", "label.csv"], "catatan": "uji"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(manifest, "AKAR", sesi)
+    monkeypatch.setattr(manifest, "MANIFEST", m_file)
+
     h1 = manifest.data_hash()
     h2 = manifest.data_hash()
+    expected = hashlib.sha256(
+        b"daya.csv" + (sesi / "daya.csv").read_bytes() + b"label.csv" + (sesi / "label.csv").read_bytes()
+    ).hexdigest()[:32]
     assert isinstance(h1, str) and len(h1) == 32
-    assert h1 == h2
+    assert h1 == h2 == expected
