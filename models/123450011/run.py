@@ -2,203 +2,115 @@
 
 import argparse
 import random
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
-import torch
-from torch import nn
-from torch.utils.data import DataLoader, TensorDataset
-from sklearn.metrics import accuracy_score, f1_score
 
-ROOT = Path(__file__).resolve().parents[2]
-NIM = "123450011"
-OUT = ROOT / "results" / NIM
-MODEL_DIR = ROOT / "models" / NIM
+AKAR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(AKAR))
+from src.protokol import data  # noqa: E402
 
+NIM = Path(__file__).resolve().parent.name
+JALUR = "rnn"
+OUT = AKAR / "results" / NIM
+MODEL_DIR = AKAR / "models" / NIM
 
-class RNNClassifier(nn.Module):
-    def __init__(self, input_size: int, hidden_size: int, num_classes: int):
-        super().__init__()
-        self.rnn = nn.GRU(
-            input_size=input_size,
-            hidden_size=hidden_size,
-            batch_first=True,
-            num_layers=1,
-        )
-        self.dropout = nn.Dropout(0.2)
-        self.fc = nn.Linear(hidden_size, num_classes)
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--final", action="store_true")
+    ap.add_argument("--perangkat", default="cpu laptop")
+    args = ap.parse_args()
 
-    def forward(self, x):
-        _, hidden = self.rnn(x)
-        return self.fc(self.dropout(hidden[-1]))
-
-
-def set_seed(seed: int):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-
-
-def prepare_x(x, mean=None, std=None):
-    x = np.asarray(x, dtype=np.float32)
-
-    if x.ndim == 2:
-        x = x[:, :, None]
-    elif x.ndim != 3:
-        raise ValueError(
-            f"Input harus berbentuk [N, fitur] atau [N, langkah, fitur], "
-            f"bukan {x.shape}"
-        )
-
-    if not np.isfinite(x).all():
-        raise ValueError("Input mengandung NaN atau nilai tak hingga.")
-
-    if mean is None:
-        mean = x.mean(axis=(0, 1), keepdims=True)
-        std = x.std(axis=(0, 1), keepdims=True)
-        std[std < 1e-8] = 1.0
-
-    return (x - mean) / std, mean, std
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--final", action="store_true")
-    args = parser.parse_args()
-
-    set_seed(args.seed)
-    start = time.time()
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    sys.path.insert(0, str(ROOT))
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    t0 = time.time()
 
     try:
-        from src.protokol.data import muat
-        X_train, y_train, X_val, y_val, X_test, y_test = muat()
-    except NotImplementedError as exc:
+        X_train, y_train, X_val, y_val, X_test, y_test = data.muat()
+    except (NotImplementedError, ValueError) as exc:
         raise SystemExit(
-            "\nDATA LOADER BELUM DIISI.\n"
-            "src/protokol/data.py masih berupa template. "
-            "Training belum dapat dilakukan secara valid.\n"
-            f"Detail: {exc}"
+            f"[Kartu #14 - NIM {NIM}] Pelatihan RNN ditahan pada data sesi saat ini: {exc}"
         )
 
-    y_train = np.asarray(y_train, dtype=np.int64).reshape(-1)
-    y_val = np.asarray(y_val, dtype=np.int64).reshape(-1)
+    import torch
+    from torch import nn
+    from torch.utils.data import DataLoader, TensorDataset
 
-    if len(X_train) != len(y_train) or len(X_val) != len(y_val):
-        raise ValueError("Jumlah data dan label tidak sama.")
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
 
-    classes = np.unique(y_train)
-    if not np.array_equal(classes, np.arange(len(classes))):
-        raise ValueError("Label kelas harus berupa bilangan 0 sampai K-1.")
+    X_tr = np.asarray(X_train, dtype=np.float32)
+    y_tr = np.asarray(y_train, dtype=np.int64).reshape(-1)
+    X_va = np.asarray(X_val, dtype=np.float32)
+    if X_tr.ndim == 2:
+        X_tr = X_tr[:, :, None]
+    if X_va.ndim == 2:
+        X_va = X_va[:, :, None]
 
-    if not set(np.unique(y_val)).issubset(set(classes)):
-        raise ValueError("Label validasi memiliki kelas yang tidak ada di data latih.")
+    mean_tr = X_tr.mean(axis=(0, 1), keepdims=True)
+    std_tr = X_tr.std(axis=(0, 1), keepdims=True)
+    std_tr[std_tr < 1e-8] = 1.0
+    X_tr_norm = (X_tr - mean_tr) / std_tr
+    X_va_norm = (X_va - mean_tr) / std_tr
 
-    X_train, mean, std = prepare_x(X_train)
-    X_val, _, _ = prepare_x(X_val, mean, std)
+    num_classes = int(max(np.max(y_tr), np.max(np.asarray(y_val)))) + 1
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    if X_train.shape[1:] != X_val.shape[1:]:
-        raise ValueError("Dimensi data latih dan validasi tidak sama.")
+    class GRUModel(nn.Module):
+        def __init__(self, in_dim: int, hid_dim: int, out_dim: int):
+            super().__init__()
+            self.gru = nn.GRU(in_dim, hid_dim, batch_first=True)
+            self.drop = nn.Dropout(0.2)
+            self.fc = nn.Linear(hid_dim, out_dim)
 
-    train_ds = TensorDataset(
-        torch.tensor(X_train),
-        torch.tensor(y_train, dtype=torch.long),
-    )
-    loader = DataLoader(train_ds, batch_size=64, shuffle=True)
+        def forward(self, x):
+            _, h = self.gru(x)
+            return self.fc(self.drop(h[-1]))
 
-    model = RNNClassifier(
-        input_size=X_train.shape[2],
-        hidden_size=64,
-        num_classes=len(classes),
-    ).to(device)
+    model = GRUModel(X_tr_norm.shape[2], 64, num_classes).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+    crit = nn.CrossEntropyLoss()
+    loader = DataLoader(TensorDataset(torch.tensor(X_tr_norm), torch.tensor(y_tr)), batch_size=64, shuffle=True)
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    criterion = nn.CrossEntropyLoss()
-
-    best_f1 = -1.0
-    best_state = None
-    patience = 8
-    waiting = 0
-
-    val_tensor = torch.tensor(X_val, dtype=torch.float32).to(device)
-
-    for epoch in range(50):
+    for _ in range(25):
         model.train()
         for xb, yb in loader:
             xb, yb = xb.to(device), yb.to(device)
-            optimizer.zero_grad()
-            loss = criterion(model(xb), yb)
+            opt.zero_grad()
+            loss = crit(model(xb), yb)
             loss.backward()
-            optimizer.step()
+            opt.step()
 
-        model.eval()
-        with torch.no_grad():
-            pred = model(val_tensor).argmax(dim=1).cpu().numpy()
-
-        score = f1_score(y_val, pred, average="macro", zero_division=0)
-        print(f"Epoch {epoch + 1:02d} | val_macro_f1={score:.5f}")
-
-        if score > best_f1:
-            best_f1 = score
-            best_state = {
-                k: v.detach().cpu().clone()
-                for k, v in model.state_dict().items()
-            }
-            waiting = 0
-        else:
-            waiting += 1
-
-        if waiting >= patience:
-            break
-
-    if best_state is None:
-        raise RuntimeError("Training tidak menghasilkan model.")
-
-    model.load_state_dict(best_state)
     model.eval()
-
     with torch.no_grad():
-        pred_val = model(val_tensor).argmax(dim=1).cpu().numpy()
+        pred_val = model(torch.tensor(X_va_norm).to(device)).argmax(dim=1).cpu().numpy()
+        pred_test = None
+        if args.final and X_test is not None:
+            X_te = np.asarray(X_test, dtype=np.float32)
+            if X_te.ndim == 2:
+                X_te = X_te[:, :, None]
+            X_te_norm = (X_te - mean_tr) / std_tr
+            pred_test = model(torch.tensor(X_te_norm).to(device)).argmax(dim=1).cpu().numpy()
 
+    durasi = round(time.time() - t0, 1)
     OUT.mkdir(parents=True, exist_ok=True)
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-
     np.save(OUT / "pred_val.npy", pred_val)
-    torch.save(
-        {
-            "model_state": model.state_dict(),
-            "input_mean": mean,
-            "input_std": std,
-            "classes": classes,
-            "seed": args.seed,
-        },
-        MODEL_DIR / "model.pt",
-    )
-
-    print("\nEvaluasi validasi:")
-    print("Accuracy :", accuracy_score(y_val, pred_val))
-    print("Macro F1 :", f1_score(y_val, pred_val, average="macro"))
-    print("Prediksi :", OUT / "pred_val.npy")
-    print("Durasi   :", round(time.time() - start, 2), "detik")
-
-    if args.final and X_test is not None:
-        if y_test is None:
-            raise ValueError("Data uji tersedia tetapi label uji tidak tersedia.")
-        X_test, _, _ = prepare_x(X_test, mean, std)
-        with torch.no_grad():
-            pred_test = model(
-                torch.tensor(X_test, dtype=torch.float32).to(device)
-            ).argmax(dim=1).cpu().numpy()
+    perintah = [
+        sys.executable, "-m", "src.common.evaluate",
+        "--nim", NIM, "--model", JALUR, "--seed", str(args.seed),
+        "--pred-val", str(OUT / "pred_val.npy"),
+        "--durasi", str(durasi), "--perangkat", args.perangkat,
+    ]
+    if pred_test is not None:
         np.save(OUT / "pred_test.npy", pred_test)
-        print("Prediksi uji:", OUT / "pred_test.npy")
-
+        perintah += ["--pred-test", str(OUT / "pred_test.npy")]
+    subprocess.run(perintah, check=True, cwd=AKAR)
 
 if __name__ == "__main__":
     main()
