@@ -1,63 +1,97 @@
-"""Satu perintah reproduksi tim.
+﻿
+"""Menjalankan eksperimen seluruh model menggunakan data primer tim.
 
-    python run_all.py [--seeds 1 2 3] [--final] [--hanya <nim> ...]
-
-Menjalankan baseline dosen dan ``models/<nim>/run.py`` setiap anggota untuk tiap seed, lalu
-merakit ``reports/hasil_komparasi.md`` dari ``results/*/metrics.json`` (hanya seed terakhir
-yang tersimpan di metrics.json; sebaran antar-seed dicatat dari keluaran tiap run).
+Penggunaan:
+    python run_all.py
+    python run_all.py --seeds 1 2 3
 """
-from __future__ import annotations
 
-import argparse
-import json
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
+import json
+import argparse
 
-AKAR = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent
+MODELS = ROOT / "models"
+RESULTS = ROOT / "results"
+REPORTS = ROOT / "reports"
+
+ANGGOTA = [
+    "123450011",
+    "123450020",
+    "123450024",
+    "123450108",
+]
 
 
-def jalankan(perintah: list[str]) -> None:
-    print("$", " ".join(perintah), flush=True)
-    subprocess.run(perintah, check=True, cwd=AKAR)
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seeds", nargs="+", type=int, default=[1])
+    args = parser.parse_args()
 
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    status = []
+    metrik_model = []
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
-    ap.add_argument("--final", action="store_true")
-    ap.add_argument("--hanya", nargs="*", default=None, help="NIM tertentu saja")
-    ap.add_argument("--tanpa-baseline", action="store_true")
-    a = ap.parse_args()
+    for nim in ANGGOTA:
+        runner = MODELS / nim / "run.py"
 
-    if not a.tanpa_baseline:
-        jalankan([sys.executable, "-m", "src.common.baseline_mlp", "--seed", str(a.seeds[0])])
-    anggota = sorted(p for p in (AKAR / "models").iterdir() if p.is_dir() and (p / "run.py").exists()
-                     and p.name != "TEMPLATE" and (a.hanya is None or p.name in a.hanya))
-    ringkas: dict[str, list[dict]] = {}
-    for m in anggota:
-        for s in a.seeds:
-            perintah = [sys.executable, str(m / "run.py"), "--seed", str(s)]
-            if a.final and s == a.seeds[-1]:
-                perintah.append("--final")
-            jalankan(perintah)
-            hasil = json.loads((AKAR / "results" / m.name / "metrics.json").read_text("utf-8"))
-            ringkas.setdefault(m.name, []).append(hasil)
+        if not runner.exists() or runner.stat().st_size == 0:
+            print(f"[SKIP] {nim}: runner belum tersedia.")
+            status.append((nim, "Runner belum tersedia"))
+            continue
 
-    baris = ["| NIM | Model | seed | val_acc | val_macro_f1 | test_acc | durasi (s) | perangkat |", "|---|---|---|---|---|---|---|---|"]
-    bl = AKAR / "results" / "baseline" / "metrics.json"
-    if bl.exists():
-        h = json.loads(bl.read_text("utf-8")); mt = h["metrik"]
-        baris.append(f"| baseline | mlp dosen | {h['seed']} | {mt['val_acc']:.4f} | {mt['val_macro_f1']:.4f} | — | {h.get('durasi_detik', 0):.0f} | {h.get('perangkat', '')} |")
-    for nim, daftar in ringkas.items():
-        for h in daftar:
-            mt = h["metrik"]
-            baris.append(f"| {nim} | {h.get('model', '')} | {h['seed']} | {mt['val_acc']:.4f} | {mt['val_macro_f1']:.4f} | "
-                         f"{mt.get('test_acc', float('nan')):.4f} | {h.get('durasi_detik', 0):.0f} | {h.get('perangkat', '')} |")
-    (AKAR / "reports").mkdir(exist_ok=True)
-    out = AKAR / "reports" / "hasil_komparasi.md"
-    out.write_text("# Hasil komparasi (dibangkitkan run_all.py)\n\n" + "\n".join(baris) + "\n", encoding="utf-8")
-    print("tabel komparasi →", out.relative_to(AKAR))
+        for seed in args.seeds:
+            perintah = [
+                sys.executable,
+                str(runner),
+                "--seed",
+                str(seed),
+            ]
+
+            print(f"\nMenjalankan {nim}, seed {seed}...")
+            hasil = subprocess.run(perintah, cwd=ROOT)
+
+            if hasil.returncode != 0:
+                print(f"[GAGAL] {nim}, seed {seed}")
+                status.append((nim, f"Seed {seed}: gagal"))
+                continue
+
+            file_metrik = RESULTS / nim / "metrics.json"
+
+            if file_metrik.exists():
+                data = json.loads(file_metrik.read_text(encoding="utf-8"))
+                metrik = data.get("metrik", data)
+                metrik_model.append((nim, seed, metrik))
+                status.append((nim, f"Seed {seed}: berhasil"))
+            else:
+                status.append(
+                    (nim, f"Seed {seed}: berjalan, metrics.json belum tersedia")
+                )
+
+    tabel = [
+        "# Hasil Eksperimen Data Primer",
+        "",
+        "| NIM | Seed | Accuracy Validasi | Macro F1 Validasi |",
+        "|---|---:|---:|---:|",
+    ]
+
+    for nim, seed, metrik in metrik_model:
+        acc = metrik.get("val_acc", float("nan"))
+        f1 = metrik.get("val_macro_f1", float("nan"))
+        tabel.append(f"| {nim} | {seed} | {acc:.4f} | {f1:.4f} |")
+
+    tabel += ["", "## Status Eksekusi", "", "| NIM | Status |", "|---|---|"]
+
+    for nim, hasil in status:
+        tabel.append(f"| {nim} | {hasil} |")
+
+    output = REPORTS / "hasil_komparasi.md"
+    output.write_text("\n".join(tabel) + "\n", encoding="utf-8")
+
+    print("\nEksperimen data primer selesai.")
+    print("Laporan:", output)
 
 
 if __name__ == "__main__":
